@@ -1,0 +1,56 @@
+<!DOCTYPE html><html lang="en"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Flight observations</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#eef3f5;color:#193245;font:15px/1.5 system-ui}
+main,header>div{max-width:1090px;margin:auto;padding:22px}header{background:#102c40;color:white}
+small,th{font-size:12px;letter-spacing:.06em;text-transform:uppercase}
+h1{font-size:30px;margin:6px 0}h2{font-size:20px;margin:0 0 6px}p{margin:5px 0;color:#496074}
+header p{color:#c1dae7}small{color:#8de3d4}button,select,input{font:inherit;padding:8px;border:1px solid #bfd1da;background:white;color:#153348;border-radius:7px}
+button{cursor:pointer}button[aria-pressed=true]{border-color:#057e76;box-shadow:inset 0 4px #057e76}
+nav{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px}
+nav button{text-align:left;padding:16px}strong{display:block;font-size:23px}
+section{background:white;border:1px solid #dce5ea;border-radius:12px;padding:20px;margin:16px 0;overflow:auto}
+table{width:100%;border-collapse:collapse;white-space:nowrap}td,th{text-align:right;padding:9px;border-bottom:1px solid #e2e9ef}
+td:first-child,th:first-child{text-align:left}b{color:#00766e}#queue{max-height:380px;overflow:auto}
+svg{display:block;width:100%;min-width:470px;margin-top:12px}input{margin:12px 0;width:min(100%,290px)}
+</style>
+<header><div><small id="mode">Loading run</small><h1>Flight observations</h1><p id="stats"></p></div></header>
+<main><nav id="tabs"></nav>
+<section id="analysis"><h2 id="name"></h2><p id="detail"></p><div id="plot"></div>
+<p><b>● Actual</b> &nbsp; <span style="color:#a44716">◆ Random forest</span> &nbsp; · &nbsp; Chronological sample of held-out records</p>
+<p id="importance"></p></section>
+<section><h2>Observation review</h2><p>Higher scores indicate unusual motion or reporting patterns. They are not incident probabilities.</p>
+<input id="search" aria-label="Filter by aircraft" placeholder="Filter by aircraft ID">
+<div id="queue"><table><thead><tr><th>Aircraft</th><th>Time (s)</th><th>Alt (m)</th><th>Speed (m/s)</th><th>Climb (m/s)</th><th>Score</th></tr></thead><tbody id="body"></tbody></table></div></section>
+<p id="skips"></p><p>Offline research only. Never use these results for flight decisions.</p></main>
+<script>
+const el=id=>document.getElementById(id),fmt=x=>Number(x.toPrecision(3)).toString()
+const titles={altitude:'Altitude',speed:'Ground speed',climb:'Climb rate',traffic:'Observed aircraft'}
+function show(k,v){
+ document.querySelectorAll('button').forEach(b=>b.setAttribute('aria-pressed',b.id===k))
+ el('name').textContent=titles[k]+' · '+v.horizon_s+' s ahead'
+ el('detail').textContent='Mean absolute error ('+v.unit+')  —  '+Object.entries(v.mae).map(([m,x])=>m.replace('_',' ')+' '+fmt(x)).join('   /   ')+'   ·   '+v.test+' test records'
+ el('importance').textContent='Leading forest inputs by impurity reduction: '+Object.entries(v.importance).sort((a,b)=>b[1]-a[1]).slice(0,3).map(([m,x])=>m+' '+Math.round(x*100)+'%').join(', ')
+ const a=v.sample, vals=a.flatMap(r=>[r.actual,r.forest]),lo=Math.min(...vals),hi=Math.max(...vals)
+ const x=i=>80+850*i/Math.max(1,a.length-1),y=n=>190-165*(n-lo)/(hi-lo||1)
+ let s='<svg viewBox="0 0 960 220" role="img" aria-label="Actual and forecast pairs by sample index">'
+ for(let i=0;i<=4;i++){const n=lo+(hi-lo)*i/4;s+='<path stroke="#d9e4ea" d="M75 '+y(n)+'H946"/><text x="0" y="'+(y(n)+4)+'" font-size="13">'+fmt(n)+'</text>';if(hi===lo)break}
+ a.forEach((r,i)=>{s+='<g transform="translate('+x(i)+' 0)"><title>Time '+(r.t??r.start_s)+' s | actual '+fmt(r.actual)+' | forest '+fmt(r.forest)+'</title><path stroke="#98a8b4" d="M0 '+y(r.actual)+'V'+y(r.forest)+'"/><circle r="3.6" cy="'+y(r.actual)+'" fill="#00766e"/><path fill="#c15b27" d="M0 '+(y(r.forest)-3)+'l3 3 -3 3 -3 -3Z"/></g>'})
+ el('plot').innerHTML=s+'</svg>'
+}
+fetch('/report').then(r=>r.json()).then(d=>{
+ el('mode').textContent=d.demo?'Synthetic demo  /  offline evaluation':'Imported data  /  offline evaluation'
+ el('stats').textContent=d.stats.rows.toLocaleString()+' reports   ·   '+d.stats.discarded+' invalid   ·   '+d.stats.features.toLocaleString()+' motion records   ·   final 20% of time held out'
+ for(const [k,v] of Object.entries(d.tasks)){
+ const b=document.createElement('button');b.id=k;b.textContent=titles[k]+' · MAE'
+ const n=document.createElement('strong');n.textContent=fmt(v.mae.forest)+' '+v.unit;b.append(n,'Forest · '+v.horizon_s+' s')
+ b.onclick=()=>show(k,v);el('tabs').append(b);if(el('tabs').children.length===1)b.click()}
+ el('analysis').hidden=!el('tabs').children.length
+ el('skips').textContent=d.skipped.length?'Insufficient history for '+d.skipped.join(', '):''
+ el('search').oninput=()=>{el('body').replaceChildren()
+ for(const r of d.review.filter(r=>r.aircraft.toLowerCase().includes(el('search').value.toLowerCase()))){
+ const row=el('body').insertRow();for(const value of [r.aircraft,r.t,r.h.toFixed(1),r.speed.toFixed(1),r.climb.toFixed(2),r.score.toFixed(4)])row.insertCell().textContent=value}}
+ el('search').oninput()
+}).catch(e=>el('mode').textContent='Could not load report · '+e.message)
+</script></html>

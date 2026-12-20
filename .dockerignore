@@ -1,0 +1,6 @@
+*
+!requirements.txt
+!ingest.py
+!train.py
+!serve.py
+!dashboard.html
